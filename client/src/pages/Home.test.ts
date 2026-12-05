@@ -163,6 +163,9 @@ describe("Home", () => {
 
     render(Home);
     await waitFor(() => expect(listContainer().dataset.state).toBe("error"));
+    expect(screen.getByRole("alert").textContent).toContain(
+      "読み込みに失敗しました",
+    );
 
     await fireEvent.click(screen.getByRole("button", { name: "再試行" }));
     await waitFor(() => expect(listContainer().dataset.state).toBe("success"));

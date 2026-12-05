@@ -90,4 +90,60 @@ describe("Header menu and theme flow", () => {
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(document.activeElement).toBe(hamburger);
   });
+
+  it("supports arrow-key navigation and roving tabindex in the theme radiogroup", async () => {
+    render(Header);
+    await fireEvent.click(screen.getByRole("button", { name: "メニュー" }));
+    await fireEvent.click(screen.getByRole("button", { name: "テーマ設定" }));
+
+    const system = screen.getByRole("radio", { name: "自動" });
+    const light = screen.getByRole("radio", { name: "ライト" });
+    const dark = screen.getByRole("radio", { name: "ダーク" });
+
+    expect(system.getAttribute("tabindex")).toBe("0");
+    expect(light.getAttribute("tabindex")).toBe("-1");
+    expect(dark.getAttribute("tabindex")).toBe("-1");
+
+    await fireEvent.keyDown(system, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(light);
+    expect(light.getAttribute("aria-checked")).toBe("true");
+    expect(light.getAttribute("tabindex")).toBe("0");
+    expect(system.getAttribute("tabindex")).toBe("-1");
+    expect(document.documentElement.dataset.theme).toBe("light");
+
+    await fireEvent.keyDown(light, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(dark);
+    expect(dark.getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    await fireEvent.keyDown(dark, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(system);
+    expect(system.getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+
+    await fireEvent.keyDown(system, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(dark);
+    expect(dark.getAttribute("aria-checked")).toBe("true");
+
+    await fireEvent.keyDown(dark, { key: "Home" });
+    expect(document.activeElement).toBe(system);
+    expect(system.getAttribute("aria-checked")).toBe("true");
+
+    await fireEvent.keyDown(system, { key: "End" });
+    expect(document.activeElement).toBe(dark);
+    expect(dark.getAttribute("aria-checked")).toBe("true");
+
+    // Tab wraps between the active radio and the close button, skipping tabindex="-1" radios.
+    const dialog = screen.getByRole("dialog", { name: "テーマ設定" });
+    const closeButton = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="閉じる"]',
+    );
+    expect(closeButton).toBeTruthy();
+
+    await fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(closeButton);
+
+    await fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(dark);
+  });
 });

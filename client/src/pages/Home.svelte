@@ -57,15 +57,15 @@
     <input id="item-search" type="search" bind:value={query} />
   </div>
   {#if listState === "loading"}
-    <p class="state">
+    <p class="state" role="status">
       <span class="spinner" aria-hidden="true"></span>読み込み中…
     </p>
   {:else if listState === "empty"}
     <p class="state">項目がありません</p>
   {:else if listState === "error"}
     <div class="state-wrap">
-      <p class="state error">読み込みに失敗しました</p>
-      <button class="btn" type="button" onclick={() => void load()}>
+      <p class="state error" role="alert">読み込みに失敗しました</p>
+      <button class="btn btn-primary" type="button" onclick={() => void load()}>
         再試行
       </button>
     </div>
@@ -152,5 +152,6 @@
   .updated
     flex-shrink: 0
     font-size: var(--fs-xs)
+    font-variant-numeric: tabular-nums
     color: var(--c-muted)
 </style>

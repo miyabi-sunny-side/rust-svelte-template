@@ -91,4 +91,36 @@ describe("Detail", () => {
     );
     expect(document.querySelector(".catalog")).toBeNull();
   });
+
+  it("announces load failure and recovers through retry", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "theme",
+            name: "見本項目",
+            summary: "s",
+            status: "stable",
+            updated_at: "2026-08-07",
+            body: "b",
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(Detail, { props: { id: "theme" } });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("読み込みに失敗しました");
+
+    const retry = screen.getByRole("button", { name: "再試行" });
+    retry.click();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "見本項目" })).toBeTruthy(),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

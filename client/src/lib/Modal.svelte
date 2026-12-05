@@ -26,7 +26,7 @@
       return;
     }
     const focusables = dialog.querySelectorAll<HTMLElement>(
-      "button, a[href], input, select, textarea",
+      'button:not([disabled]):not([tabindex="-1"]), a[href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])',
     );
     if (focusables.length === 0) {
       return;
@@ -45,7 +45,12 @@
 
 <svelte:window {onkeydown} />
 
-<button class="scrim" type="button" aria-label="閉じる" onclick={onclose}
+<button
+  class="scrim"
+  type="button"
+  tabindex="-1"
+  aria-label="閉じる"
+  onclick={onclose}
 ></button>
 <div
   class="modal"

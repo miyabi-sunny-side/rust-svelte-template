@@ -35,11 +35,20 @@
 
 <div class="content">
   {#if detailState === "loading"}
-    <p class="state">
+    <p class="state" role="status">
       <span class="spinner" aria-hidden="true"></span>読み込み中…
     </p>
   {:else if detailState === "error"}
-    <p class="state error">読み込みに失敗しました</p>
+    <div class="state-wrap">
+      <p class="state error" role="alert">読み込みに失敗しました</p>
+      <button
+        class="btn btn-primary"
+        type="button"
+        onclick={() => void load(id)}
+      >
+        再試行
+      </button>
+    </div>
   {:else if item}
     <p class="summary">{item.summary}</p>
     <p class="meta">
@@ -95,6 +104,7 @@
 
   .updated
     font-size: var(--fs-xs)
+    font-variant-numeric: tabular-nums
     color: var(--c-muted)
 
   .body-text

@@ -13,25 +13,49 @@
     { value: "dark", label: "ダーク", icon: "moon" },
   ];
 
-  // 選択してもモーダルは閉じない: テーマの変化をその場で目視確認させる
-  // (DESIGN.md, Theme settings modal)。
+  let radioButtons = $state<(HTMLButtonElement | undefined)[]>([]);
+
+  // Keep the modal open after selection so the theme change is visible immediately
+  // (DESIGN.md, Menu and theme settings).
   function choose(value: ThemeChoice) {
     choice = value;
     saveTheme(value);
+  }
+
+  function onkeydown(event: KeyboardEvent, index: number) {
+    let nextIndex: number | undefined;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (index + 1) % options.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + options.length) % options.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = options.length - 1;
+    }
+    if (nextIndex === undefined) {
+      return;
+    }
+    event.preventDefault();
+    choose(options[nextIndex].value);
+    radioButtons[nextIndex]?.focus();
   }
 </script>
 
 <Modal title="テーマ設定" {onclose}>
   <div class="options" role="radiogroup" aria-label="テーマ">
-    {#each options as option (option.value)}
+    {#each options as option, index (option.value)}
       <button
         class="option"
         class:selected={choice === option.value}
         type="button"
         role="radio"
         aria-checked={choice === option.value}
+        tabindex={choice === option.value ? 0 : -1}
         data-autofocus={choice === option.value ? "" : undefined}
+        bind:this={radioButtons[index]}
         onclick={() => choose(option.value)}
+        onkeydown={(event) => onkeydown(event, index)}
       >
         <Icon name={option.icon} />
         <span>{option.label}</span>
