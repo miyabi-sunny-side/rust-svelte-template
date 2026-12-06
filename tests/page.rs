@@ -1,23 +1,30 @@
 //! The page of the real binary in a real browser, for what only a browser's engine shows:
 //! where things lie and how big they are, what overflows, scrolling, and the keys as a person
-//! presses them. The rest of the page is tested in jsdom (client/src/**/*.test.ts).
+//! presses them. The rest of the page is tested in happy-dom (client/src/**/*.test.ts).
 //!
-//! One browser and one server: the tests run one after another, in the order they are
-//! written, each on a page of no state in a window of 1280 by 720 in the light. The list the
-//! page shows is laid by the test (tests/support/page.js). `cargo test --test page --
-//! <words>` runs the tests whose titles hold any of the words; `--skip <words>` leaves those
-//! out.
+//! One browser and one server: tests run in parallel (up to four concurrent `BrowserContext`s
+//! inside that single browser), each on an isolated page in a window of 1280 by 720 in the
+//! light. The list the page shows is laid by the test (tests/support/page.js). Set
+//! `CHROME_CDP_URL=ws://...` to reuse an already running `chrome-headless-shell`.
+//! `cargo test --test page -- <words>` runs the tests whose titles hold any of the words;
+//! `--skip <words>` leaves those out.
 #![allow(clippy::unwrap_used)] // helpers outside #[test] fns
 use serde_json::{Value, json};
 use std::{future::Future, pin::Pin, sync::Arc, time::Instant};
+use tokio::sync::Semaphore;
 
-use browser::Page;
+use browser::{Browser, Page};
 use server::Server;
 
 #[path = "support/browser.rs"]
 mod browser;
+#[path = "support/cdp.rs"]
+mod cdp;
 #[path = "support/server.rs"]
 mod server;
+
+/// Maximum number of concurrent `BrowserContext`s sharing the single browser process.
+const CONCURRENCY: usize = 4;
 
 type Run = Pin<Box<dyn Future<Output = ()> + Send>>;
 /// A test: its title, and what it does on the page of the server.
@@ -29,11 +36,23 @@ macro_rules! test {
     };
 }
 
-/// The tests, in the order they run.
+/// The tests, run concurrently across isolated `BrowserContext`s (up to `CONCURRENCY`).
 const TESTS: &[Test] = &[
     test!(
-        "cards and the table flow with the page in four windows, dark and light",
-        lists_flow_with_the_page
+        "cards and the table flow with the page at 1440x900, dark and light",
+        lists_flow_1440x900
+    ),
+    test!(
+        "cards and the table flow with the page at 1280x720, dark and light",
+        lists_flow_1280x720
+    ),
+    test!(
+        "cards and the table flow with the page at 375x812, dark and light",
+        lists_flow_375x812
+    ),
+    test!(
+        "cards and the table flow with the page at 320x640, dark and light",
+        lists_flow_320x640
     ),
     test!(
         "a long name stays in a narrow window and Tab reaches the card with its outline",
@@ -168,54 +187,68 @@ async fn flows(page: &Page, look: &str, list: &List, width: u32, height: u32) {
     );
 }
 
-async fn lists_flow_with_the_page(page: Arc<Page>, server: Arc<Server>) {
-    lay(&page, items(100)).await;
-    for (width, height) in [(1440, 900), (1280, 720), (375, 812), (320, 640)] {
-        for theme in ["dark", "light"] {
-            let look = format!("{width}x{height} {theme}");
-            page.look(theme, width, height).await;
-            page.open(&server.url("/")).await;
-            page.until(
-                &format!("{look}: 100 cards"),
-                "return document.querySelectorAll('.card').length === 100;",
+async fn lists_flow_at(page: &Page, server: &Server, width: u32, height: u32) {
+    lay(page, items(100)).await;
+    for theme in ["dark", "light"] {
+        let look = format!("{width}x{height} {theme}");
+        page.look(theme, width, height).await;
+        page.open(&server.url("/")).await;
+        page.until(
+            &format!("{look}: 100 cards"),
+            "return document.querySelectorAll('.card').length === 100;",
+            Value::Null,
+        )
+        .await;
+        flows(page, &look, &CARDS, width, height).await;
+
+        page.js(TABLE_JS, Value::Null).await;
+        flows(page, &look, &TABLE, width, height).await;
+        let heading = page
+            .js(
+                "const th = document.querySelector('th'); \
+                 return [th.getBoundingClientRect().y, getComputedStyle(th).position];",
                 Value::Null,
             )
             .await;
-            flows(&page, &look, &CARDS, width, height).await;
-
-            page.js(TABLE_JS, Value::Null).await;
-            flows(&page, &look, &TABLE, width, height).await;
-            let heading = page
-                .js(
-                    "const th = document.querySelector('th'); \
-                     return [th.getBoundingClientRect().y, getComputedStyle(th).position];",
-                    Value::Null,
-                )
-                .await;
-            assert!(
-                heading[0].as_f64().unwrap() < 0.0,
-                "{look}: the column headings stay in sight: {heading}"
-            );
-            assert_eq!(
-                heading[1], "static",
-                "{look}: the column headings are not in the flow: {heading}"
-            );
-            if width < 768 {
-                page.js(
-                    "document.querySelector('[role=region]').focus();",
-                    Value::Null,
-                )
-                .await;
-                page.key("ArrowRight").await;
-                page.until(
-                    &format!("{look}: the wide table scrolls sideways by the key"),
-                    "return document.querySelector('[role=region]').scrollLeft > 0;",
-                    Value::Null,
-                )
-                .await;
-            }
+        assert!(
+            heading[0].as_f64().unwrap() < 0.0,
+            "{look}: the column headings stay in sight: {heading}"
+        );
+        assert_eq!(
+            heading[1], "static",
+            "{look}: the column headings are not in the flow: {heading}"
+        );
+        if width < 768 {
+            page.js(
+                "document.querySelector('[role=region]').focus();",
+                Value::Null,
+            )
+            .await;
+            page.key("ArrowRight").await;
+            page.until(
+                &format!("{look}: the wide table scrolls sideways by the key"),
+                "return document.querySelector('[role=region]').scrollLeft > 0;",
+                Value::Null,
+            )
+            .await;
         }
     }
+}
+
+async fn lists_flow_1440x900(page: Arc<Page>, server: Arc<Server>) {
+    lists_flow_at(&page, &server, 1440, 900).await;
+}
+
+async fn lists_flow_1280x720(page: Arc<Page>, server: Arc<Server>) {
+    lists_flow_at(&page, &server, 1280, 720).await;
+}
+
+async fn lists_flow_375x812(page: Arc<Page>, server: Arc<Server>) {
+    lists_flow_at(&page, &server, 375, 812).await;
+}
+
+async fn lists_flow_320x640(page: Arc<Page>, server: Arc<Server>) {
+    lists_flow_at(&page, &server, 320, 640).await;
 }
 
 async fn long_name_and_keyboard(page: Arc<Page>, server: Arc<Server>) {
@@ -310,27 +343,41 @@ async fn main() -> std::process::ExitCode {
     }
     let began = Instant::now();
     let server = Arc::new(Server::start().await);
-    let page = Arc::new(Page::start(&[PAGE_JS]).await);
+    let browser = Arc::new(Browser::start().await);
+    let limit = Arc::new(Semaphore::new(CONCURRENCY));
+
+    let mut handles = Vec::with_capacity(tests.len());
+    for &(title, test) in &tests {
+        let server = Arc::clone(&server);
+        let browser = Arc::clone(&browser);
+        let limit = Arc::clone(&limit);
+        handles.push(tokio::spawn(async move {
+            let _permit = limit.acquire_owned().await.unwrap();
+            let page = Arc::new(browser.new_page(&[PAGE_JS]).await);
+            // each test begins in an isolated BrowserContext on the server's origin,
+            // in a 1280 by 720 light window
+            page.open(&server.url("/healthz")).await;
+            page.look("light", 1280, 720).await;
+            let started = Instant::now();
+            let ran = tokio::spawn(test(Arc::clone(&page), Arc::clone(&server))).await;
+            let took = started.elapsed().as_secs_f64();
+            page.close().await;
+            (title, ran, took)
+        }));
+    }
+
     let mut failed = Vec::new();
-    for (title, test) in &tests {
-        // each test begins on a page of no state, in a window of 1280 by 720 in the light
-        page.open(&server.url("/healthz")).await;
-        page.js("localStorage.clear(); sessionStorage.clear();", Value::Null)
-            .await;
-        page.look("light", 1280, 720).await;
-        let began = Instant::now();
-        let ran = tokio::spawn(test(page.clone(), server.clone())).await;
-        let took = began.elapsed().as_secs_f64();
+    for handle in handles {
+        let (title, ran, took) = handle.await.unwrap();
         match ran {
             Ok(()) => println!("test {title} ... ok ({took:.2}s)"),
             Err(error) => {
                 println!("test {title} ... FAILED: {}", said(&*error.into_panic()));
-                failed.push(*title);
+                failed.push(title);
             }
         }
     }
-    let page = Arc::try_unwrap(page).ok().unwrap();
-    page.close().await;
+    Arc::try_unwrap(browser).ok().unwrap().close().await;
     let seconds = began.elapsed().as_secs_f64();
     if failed.is_empty() {
         println!(

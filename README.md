@@ -117,19 +117,21 @@ still passes.
 The page is tested in two layers. Put a test in the browser layer only when it needs a browser's
 engine: layout, sizes, overlap, scrolling, actual colors, canvas drawing, real playback, or real
 input. Everything else (text, which state shows, forms, requests after an action, roles and names,
-key handling) belongs in jsdom.
+key handling) belongs in happy-dom.
 
-- `npm --prefix client test` runs the Vitest + jsdom tests that sit next to the components as
+- `npm --prefix client test` runs the Vitest + happy-dom tests that sit next to the components as
   `client/src/**/*.test.ts`. Each test answers the API by replacing `fetch`.
 - `cargo test --test page` runs [`tests/page.rs`](tests/page.rs) against the real binary in
-  Chrome for Testing's `chrome-headless-shell`. One browser runs the tests one after another,
-  driven through its matching `chromedriver` by W3C WebDriver commands sent over HTTP from Rust.
-  The server and chromedriver listen on ports chosen by the OS, so runs of several repositories do
-  not collide. [`tests/support/page.js`](tests/support/page.js) answers `/api/items` with the
-  list a test lays out. Add words after `--` to run only the tests whose titles contain them.
+  Chrome for Testing's `chrome-headless-shell`. One browser process is shared across tests and
+  driven directly over the Chrome DevTools Protocol (CDP) WebSocket, running up to four isolated
+  `BrowserContext`s in parallel. The server and browser listen on ports chosen by the OS, so runs
+  of several repositories do not collide. Set `CHROME_CDP_URL=ws://...` to reuse an already
+  running `chrome-headless-shell` instance during local iteration.
+  [`tests/support/page.js`](tests/support/page.js) answers `/api/items` with the list a test lays
+  out. Add words after `--` to run only the tests whose titles contain them.
 
-[`bin/browser`](bin/browser) pins the browser version and the SHA-256 of both downloads. On first
-use it downloads them into `${XDG_CACHE_HOME:-~/.cache}/chrome-for-testing/<version>/`, which
+[`bin/browser`](bin/browser) pins the browser version and the SHA-256 of its download. On first
+use it downloads it into `${XDG_CACHE_HOME:-~/.cache}/chrome-for-testing/<version>/`, which
 repositories pinning the same version share, and later runs reuse that directory without network
 access.
 
@@ -142,7 +144,7 @@ with the document; wide tables scroll horizontally locally.
 
 The browser tests measure content position, visible rows, overflow and wheel behavior of the Home
 cards and of a dense table at four sizes in both themes, horizontal scrolling of the table by key
-in narrow windows, and a long name and keyboard focus at 320px. The jsdom tests cover search,
+in narrow windows, and a long name and keyboard focus at 320px. The happy-dom tests cover search,
 loading, empty, failure recovery and the no-match message.
 
 The Home measurements include its app header and search field. The table test replaces the page
@@ -230,7 +232,7 @@ configuration.
 .
 ├── .github/workflows/  # Container release automation
 ├── bin/                # Fetches the pinned browser for the page tests
-├── client/             # Svelte 5 app, Vite config, jsdom tests, and the npm lockfile
+├── client/             # Svelte 5 app, Vite config, happy-dom tests, and the npm lockfile
 ├── src/                # Axum router and executable entry point
 ├── tests/              # Rust integration tests, including the page tests in a browser
 ├── Cargo.toml          # Rust package and dependency configuration
